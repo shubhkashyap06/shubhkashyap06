@@ -106,6 +106,26 @@ def fetch_live(token):
             commits.append((c["commit"]["author"]["date"], f"{r['name']}: {msg}"))
     commits = [m for _, m in sorted(commits, reverse=True)][: CONFIG["commits_on_screen"]]
 
+    # Commits to this profile repo (the daily auto-refresh) are not real work:
+    # subtract them from the calendar so streaks and totals stay honest.
+    since = days[0]["date"] + "T00:00:00Z"
+    profile_commits, page = {}, 1
+    while True:
+        try:
+            items = _req(f"{API}/repos/{user}/{user}/commits?author={user}&since={since}"
+                         f"&per_page=100&page={page}", token)
+        except Exception:
+            break
+        for c in items:
+            day = c["commit"]["author"]["date"][:10]
+            profile_commits[day] = profile_commits.get(day, 0) + 1
+        if len(items) < 100:
+            break
+        page += 1
+    excluded = sum(profile_commits.values())
+    for d in days:
+        d["contributionCount"] = max(0, d["contributionCount"] - profile_commits.get(d["date"], 0))
+
     by_name = {r["name"].lower(): r for r in repos}
     pinned = [p for p in u["pinnedItems"]["nodes"] if p]
     projects = []
@@ -131,10 +151,10 @@ def fetch_live(token):
         })
 
     return {
-        "commits_year": cc["totalCommitContributions"] + cc["restrictedContributionsCount"],
+        "commits_year": max(0, cc["totalCommitContributions"] + cc["restrictedContributionsCount"] - excluded),
         "prs": cc["totalPullRequestContributions"],
         "stars": sum(r["stargazerCount"] for r in repos),
-        "contributions": cc["contributionCalendar"]["totalContributions"],
+        "contributions": max(0, cc["contributionCalendar"]["totalContributions"] - excluded),
         "days": [(d["date"], d["contributionCount"]) for d in days],
         "languages": languages, "commits": commits, "projects": projects,
     }
@@ -175,6 +195,10 @@ def fetch_sample():
              "desc": "Mental-health platform built with EvoDev-WWorks.", "lang": "HTML", "color": "#e34c26"},
         ],
     }
+
+
+def plural(n, word):
+    return f"{n} {word}" + ("" if n == 1 else "s")
 
 
 def streaks(days):
@@ -423,7 +447,7 @@ def activity(d):
         lvl = 0 if n == 0 else min(4, 1 + int(3 * n / peak))
         o.append(R(24 + (k // 7) * 18, 68 + (k % 7) * 18, 14, 14, LEVELS[lvl], 'rx="2"'))
     x = 24 + 27 * 18 + 40
-    for i, (lbl, v) in enumerate([("CURRENT STREAK", f"{cur} days"), ("BEST STREAK", f"{best} days"),
+    for i, (lbl, v) in enumerate([("CURRENT STREAK", plural(cur, "day")), ("BEST STREAK", plural(best, "day")),
                                    ("THIS YEAR", f"{d['contributions']} contributions")]):
         o.append(T(x, 82 + i * 48, lbl, 12, PAL["muted"], 'letter-spacing="1"'))
         o.append(T(x, 104 + i * 48, v, 20, PAL["text"], 'font-weight="bold"'))
