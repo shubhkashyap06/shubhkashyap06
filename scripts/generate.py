@@ -96,7 +96,7 @@ def fetch_live(token):
 
     # Latest commits from the most recently pushed repos.
     commits = []
-    for r in repos[:5]:
+    for r in [x for x in repos if x["name"].lower() != user.lower()][:5]:
         try:
             items = _req(f"{API}/repos/{user}/{r['name']}/commits?author={user}&per_page=5", token)
         except Exception:
